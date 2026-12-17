@@ -1,13 +1,13 @@
 #!/usr/bin/env python3
 """
-Branch Queue — Tagged Service Queue for a Bank Branch.
+Branch Queue — Gestor de Cola por Servicio para una Sucursal Bancaria.
 
-A terminal-based Python program that models a branch queue where customers
-take a numbered ticket for a specific service type (deposito, retiro,
-gestion_cuenta). Each service has its own independent FIFO queue, and
-service agents only call customers from their assigned queue.
+Un programa Python para terminal que modela un sistema de colas donde los
+clientes toman un ticket numerado para un tipo de servicio específico
+(deposito, retiro, gestion_cuenta). Cada servicio tiene su propia cola FIFO
+independiente, y los agentes solo llaman clientes de su cola asignada.
 
-Standard library only: collections.deque, datetime, dataclasses, itertools.
+Solo biblioteca estándar: collections.deque, datetime, dataclasses.
 """
 
 from __future__ import annotations
@@ -16,113 +16,108 @@ import sys
 from collections import deque
 from dataclasses import dataclass, field
 from datetime import datetime
-from itertools import count
 from typing import NoReturn
 
 
 # ---------------------------------------------------------------------------
-# Data model
+# Modelo de datos
 # ---------------------------------------------------------------------------
 
 SERVICE_TYPES = ("deposito", "retiro", "gestion_cuenta")
 
-SERVICE_LABELS: dict[str, str] = {
-    "deposito": "deposits",
-    "retiro": "withdrawals",
-    "gestion_cuenta": "account management",
-}
-
 
 @dataclass
 class Ticket:
-    """A numbered ticket taken by a customer."""
+    """Un ticket numerado tomado por un cliente."""
 
-    ticket_number: int
-    customer_name: str
-    service: str  # one of SERVICE_TYPES
+    number: int       # contador secuencial global
+    client_name: str
+    service_type: str  # uno de SERVICE_TYPES
     issued_at: datetime = field(default_factory=datetime.now)
 
     def __repr__(self) -> str:
         return (
-            f"#{self.ticket_number:04d} — {self.customer_name} "
-            f"[{self.service}] — {self.issued_at.isoformat()}"
+            f"#{self.number:04d} — {self.client_name} "
+            f"[{self.service_type}]"
         )
 
 
 # ---------------------------------------------------------------------------
-# Custom exception
+# Excepción personalizada
 # ---------------------------------------------------------------------------
 
 class QueueEmptyError(Exception):
-    """Raised when trying to dequeue/peek from an empty service queue."""
+    """Se lanza al intentar desencolar/peek de una cola vacía."""
 
 
 # ---------------------------------------------------------------------------
-# Branch Queue — core data structure
+# Branch Queue — estructura de datos principal
 # ---------------------------------------------------------------------------
 
 class BranchQueue:
-    """A multi-service queue for a bank branch.
+    """Cola multi-servicio para una sucursal bancaria.
 
-    Internally uses one ``collections.deque`` per service type.  Tickets are
-    numbered sequentially with a global counter shared across all services.
+    Internamente usa un ``collections.deque`` por tipo de servicio.
+    Los tickets se numeran secuencialmente con un contador global
+    compartido entre todos los servicios.
 
-    This design gives O(1) issue, call-next, peek, and stats per service.
+    Este diseño ofrece O(1) en emisión, llamada, peek y stats por servicio.
     """
 
     def __init__(self) -> None:
         self._queues: dict[str, deque[Ticket]] = {
             svc: deque() for svc in SERVICE_TYPES
         }
-        self._counter = count(1)
+        self._next_number = 1
 
-    # -- public operations --------------------------------------------------
+    # -- Operaciones públicas -----------------------------------------------
 
-    def issue_ticket(self, customer_name: str, service: str) -> Ticket:
-        """Issue a new ticket and add the customer to the correct queue.
+    def issue_ticket(self, client_name: str, service_type: str) -> Ticket:
+        """Emitir un nuevo ticket y agregar al cliente a la cola correcta.
 
-        Returns the newly created ``Ticket``.
+        Devuelve el ``Ticket`` recién creado.
         """
         ticket = Ticket(
-            ticket_number=next(self._counter),
-            customer_name=customer_name,
-            service=service,
+            number=self._next_number,
+            client_name=client_name,
+            service_type=service_type,
         )
-        self._queues[service].append(ticket)
+        self._next_number += 1
+        self._queues[service_type].append(ticket)
         return ticket
 
-    def call_next(self, service: str) -> Ticket:
-        """Dequeue and return the next customer waiting for *service*.
+    def call_next(self, service_type: str) -> Ticket:
+        """Desencolar y devolver el siguiente cliente para *service_type*.
 
-        Raises ``QueueEmptyError`` if that service queue is empty.
+        Lanza ``QueueEmptyError`` si esa cola de servicio está vacía.
         """
-        q = self._queues[service]
+        q = self._queues[service_type]
         if not q:
             raise QueueEmptyError(
-                f"No customers waiting for '{service}'."
+                f"No hay clientes esperando para {service_type}."
             )
         return q.popleft()
 
-    def peek_next(self, service: str) -> Ticket:
-        """Return the next customer for *service* without removing them.
+    def peek_next(self, service_type: str) -> Ticket:
+        """Devolver el siguiente cliente para *service_type* sin retirarlo.
 
-        Raises ``QueueEmptyError`` if that service queue is empty.
+        Lanza ``QueueEmptyError`` si esa cola de servicio está vacía.
         """
-        q = self._queues[service]
+        q = self._queues[service_type]
         if not q:
             raise QueueEmptyError(
-                f"No customers waiting for '{service}'."
+                f"No hay clientes esperando para {service_type}."
             )
         return q[0]
 
     def list_waiting(self) -> dict[str, list[Ticket]]:
-        """Return all waiting customers grouped by service type, in FIFO order."""
+        """Devolver todos los clientes en espera agrupados por servicio, en orden FIFO."""
         return {svc: list(self._queues[svc]) for svc in SERVICE_TYPES}
 
     def stats(self) -> dict:
-        """Return per-service counts and a total.
+        """Devolver conteos por servicio y un total.
 
-        Example::
+        Ejemplo::
 
             {'deposito': 3, 'retiro': 0, 'gestion_cuenta': 2, 'total': 5}
         """
@@ -134,12 +129,12 @@ class BranchQueue:
 
 
 # ---------------------------------------------------------------------------
-# CLI helpers
+# Helpers de CLI
 # ---------------------------------------------------------------------------
 
 def _input_int(prompt: str, *, min_val: int | None = None,
                max_val: int | None = None) -> int:
-    """Loop until the user enters a valid integer (optionally in [min, max])."""
+    """Bucle hasta que el usuario ingrese un entero válido (opcionalmente en [min, max])."""
     while True:
         raw = input(prompt).strip()
         if not raw:
@@ -147,50 +142,49 @@ def _input_int(prompt: str, *, min_val: int | None = None,
         try:
             value = int(raw)
         except ValueError:
-            print("Invalid input. Please enter a number.")
+            print("Entrada inválida. Por favor ingresa un número.")
             continue
         if min_val is not None and value < min_val:
-            print(f"Value must be >= {min_val}.")
+            print(f"El valor debe ser >= {min_val}.")
             continue
         if max_val is not None and value > max_val:
-            print(f"Value must be <= {max_val}.")
+            print(f"El valor debe ser <= {max_val}.")
             continue
         return value
 
 
 def _input_nonempty_string(prompt: str) -> str:
-    """Loop until the user enters a non-empty string."""
+    """Bucle hasta que el usuario ingrese un texto no vacío."""
     while True:
         raw = input(prompt).strip()
         if raw:
             return raw
-        print("Name cannot be empty.")
+        print("El nombre no puede estar vacío.")
 
 
 def _choose_service(prompt: str) -> str:
-    """Loop until the user enters a valid service key."""
+    """Bucle hasta que el usuario ingrese un servicio válido."""
     while True:
         raw = input(prompt).strip().lower()
         if raw in SERVICE_TYPES:
             return raw
         print(
-            f"Invalid service. Choose from: "
+            f"Servicio inválido. Elige entre: "
             f"{', '.join(SERVICE_TYPES)}."
         )
 
 
 # ---------------------------------------------------------------------------
-# CLI Menu
+# Menú CLI
 # ---------------------------------------------------------------------------
 
 MENU = """\
 === Branch Queue Manager ===
 1. Issue ticket
-2. Call next customer
-3. Peek next customer
-4. List waiting customers
-5. Queue stats
-6. Exit
+2. Call next client
+3. View waiting list
+4. Queue stats
+5. Exit
 Choice: """
 
 
@@ -198,76 +192,56 @@ def main() -> NoReturn:
     queue = BranchQueue()
 
     while True:
-        choice = _input_int(MENU, min_val=1, max_val=6)
+        choice = _input_int(MENU, min_val=1, max_val=5)
 
         # ---- 1. Issue ticket ----------------------------------------------
         if choice == 1:
-            name = _input_nonempty_string("Customer name: ")
+            name = _input_nonempty_string("Client name: ")
             svc = _choose_service(
-                "Service type (deposito, retiro, gestion_cuenta): "
+                "Service (deposito / retiro / gestion_cuenta): "
             )
             ticket = queue.issue_ticket(name, svc)
             print(
-                f"Ticket #{ticket.ticket_number:04d} issued — "
-                f"{name} ({svc})\n"
+                f"Ticket #{ticket.number} issued for "
+                f"{name} ({svc}).\n"
             )
 
-        # ---- 2. Call next customer ----------------------------------------
+        # ---- 2. Call next client ------------------------------------------
         elif choice == 2:
-            svc = _choose_service("Service to call next for: ")
+            svc = _choose_service("Service to call: ")
             try:
                 ticket = queue.call_next(svc)
             except QueueEmptyError as exc:
                 print(f"{exc}\n")
             else:
                 print(
-                    f"Calling: #{ticket.ticket_number:04d} "
-                    f"{ticket.customer_name} ({svc})\n"
+                    f"Calling ticket #{ticket.number} — "
+                    f"{ticket.client_name} ({svc})\n"
                 )
 
-        # ---- 3. Peek next customer ----------------------------------------
+        # ---- 3. View waiting list -----------------------------------------
         elif choice == 3:
-            svc = _choose_service("Service to peek for: ")
-            try:
-                ticket = queue.peek_next(svc)
-            except QueueEmptyError as exc:
-                print(f"{exc}\n")
-            else:
-                print(
-                    f"Next for '{svc}': #{ticket.ticket_number:04d} "
-                    f"{ticket.customer_name}\n"
-                )
-
-        # ---- 4. List waiting customers ------------------------------------
-        elif choice == 4:
             grouped = queue.list_waiting()
             any_waiting = any(v for v in grouped.values())
             if not any_waiting:
-                print("No customers waiting.\n")
+                print("No clients waiting.\n")
             else:
-                print("Waiting customers (by service):")
+                print("Waiting by service:")
                 for svc in SERVICE_TYPES:
                     tickets = grouped[svc]
-                    label = SERVICE_LABELS.get(svc, svc)
-                    if not tickets:
-                        print(f"  [{label}] — empty")
-                    else:
-                        print(f"  [{label}]:")
-                        for t in tickets:
-                            print(f"    #{t.ticket_number:04d} — {t.customer_name}")
+                    display = [
+                        f"#{t.number} {t.client_name}" for t in tickets
+                    ]
+                    print(f"  {svc}: [{', '.join(display)}]")
                 print()
 
-        # ---- 5. Queue stats -----------------------------------------------
-        elif choice == 5:
+        # ---- 4. Queue stats -----------------------------------------------
+        elif choice == 4:
             s = queue.stats()
-            print(f"Queue stats:")
-            for svc in SERVICE_TYPES:
-                label = SERVICE_LABELS.get(svc, svc)
-                print(f"  {label}: {s[svc]}")
-            print(f"  Total: {s['total']}\n")
+            print(f"Queue stats: {s}\n")
 
-        # ---- 6. Exit ------------------------------------------------------
-        elif choice == 6:
+        # ---- 5. Exit ------------------------------------------------------
+        elif choice == 5:
             print("Goodbye!")
             sys.exit(0)
 
